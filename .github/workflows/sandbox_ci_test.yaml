@@ -1,0 +1,56 @@
+name: "Sandbox CI test runs"
+
+# Test branch only: the same steps several times, to see how often and how fast they pass.
+on:
+  push:
+    branches: [ test/sandbox-ci ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sandbox-example:
+    name: sedna ${{ matrix.sedna }}, run ${{ matrix.run }}
+    # 4 CPU cores and 16 GB of memory; Docker and kind are installed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sedna: [ 'yes', 'no' ]
+        run: [ 1, 2, 3, 4, 5 ]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.8'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install "$(ls resources/third_party/sedna-*.whl | sort -V | tail -n 1)"
+          python -m pip install -r requirements.txt
+          python -m pip install -e . --no-deps
+
+      - name: Run the sandbox example
+        env:
+          NO_INSTALL_SEDNA: ${{ matrix.sedna == 'no' }}
+        run: ianvs -f tests/simulation/sandbox_example/benchmarkingjob.yaml
+
+      - name: Check the status of the three test cases
+        run: python tests/simulation/sandbox_example/check_result.py
+
+      - name: Upload the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: sandbox-example-${{ matrix.sedna }}-${{ matrix.run }}
+          path: |
+            workspace/**/rank/*.csv
+            workspace/**/sandbox_result.json
+            workspace/**/sandbox.log
